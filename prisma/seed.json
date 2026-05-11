@@ -1,0 +1,14 @@
+{
+  "users": [
+    {
+      "email": "admin@minitask.local",
+      "name": "Admin",
+      "password": "admin123"
+    },
+    {
+      "email": "dev@minitask.local",
+      "name": "Dev",
+      "password": "dev123"
+    }
+  ]
+}
