@@ -1,0 +1,85 @@
+name: Test (changed)
+
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  DATABASE_URL: "postgresql://user:pass@localhost:5432/db"
+
+jobs:
+  detect:
+    runs-on: ubuntu-24.04
+    outputs:
+      run-full: ${{ steps.filter.outputs.full }}
+      src-changed: ${{ steps.filter.outputs.src }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            full:
+              - 'package.json'
+              - 'package-lock.json'
+              - 'vitest.config.ts'
+              - '.github/workflows/**'
+            src:
+              - 'src/**'
+              - 'tests/**'
+
+  test-changed:
+    needs: detect
+    if: needs.detect.outputs.run-full == 'false' && needs.detect.outputs.src-changed == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - run: npx vitest run --changed origin/${{ github.base_ref }}
+
+  test-full:
+    needs: detect
+    if: needs.detect.outputs.run-full == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - run: npm test
+
+  ci-status:
+    needs: [detect, test-changed, test-full]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Aggregate results
+        run: |
+          full="${{ needs.test-full.result }}"
+          changed="${{ needs.test-changed.result }}"
+          # PASS gdy uruchomiony job zakończył się sukcesem, a drugi został świadomie skipowany
+          if [[ "$full" == "success" && "$changed" == "skipped" ]]; then exit 0; fi
+          if [[ "$full" == "skipped" && "$changed" == "success" ]]; then exit 0; fi
+          # PASS gdy żaden z jobów się nie aktywował (PR nieruszający kodu, np. tylko docs/)
+          if [[ "$full" == "skipped" && "$changed" == "skipped" ]]; then exit 0; fi
+          echo "test-full=$full, test-changed=$changed" >&2
+          exit 1
