@@ -1,0 +1,20 @@
+# Format wpisu suppress'a (zgodny z three-strike workflow z .security-policy.md):
+#
+# # <CVE-ID> - <package> <version> in <component>
+# # Owner: <imię.nazwisko@org>
+# # Reason: <techniczne uzasadnienie, dlaczego fix nie ma sensu w tym kwartale>
+# # Expires: YYYY-MM-DD
+# <CVE-ID>
+#
+# Bez kompletnych trzech pól (owner, reason, expires) wpis nie wchodzi.
+# PR dorzucający suppress wymaga code review od drugiej osoby.
+#
+# Przykład (zakomentowany - aktywne wpisy poniżej linii separator):
+#
+# # CVE-2024-XXXXX - lodash 4.17.20 in transitive dependency
+# # Owner: damian@wkontenerach.pl
+# # Reason: tranzytywna zależność użyta tylko w testach, brak ścieżki do kodu produkcyjnego
+# # Expires: 2026-09-01
+# CVE-2024-XXXXX
+
+# --- aktywne suppress'y poniżej ---

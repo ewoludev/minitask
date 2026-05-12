@@ -1,0 +1,103 @@
+name: Security
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    name: Security scan
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Trivy filesystem (SCA)
+        id: sca
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          vuln-type: library
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build Docker image for scanning
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          load: true
+          tags: minitask:scan
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Trivy image (Container)
+        id: container
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: minitask:scan
+          severity: CRITICAL
+          exit-code: '1'
+
+      - name: Trivy filesystem (Secret)
+        id: secret
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+      - name: Trivy config (IaC)
+        id: iac
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+      - name: Security gate summary
+        if: always()
+        run: |
+          failed=()
+          [[ "${{ steps.sca.outcome }}" == "failure" ]] && failed+=("SCA")
+          [[ "${{ steps.container.outcome }}" == "failure" ]] && failed+=("Container")
+          [[ "${{ steps.secret.outcome }}" == "failure" ]] && failed+=("Secret")
+          [[ "${{ steps.iac.outcome }}" == "failure" ]] && failed+=("IaC")
+
+          echo "## Security gate summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Scanner | Outcome |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| SCA | ${{ steps.sca.outcome }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Container | ${{ steps.container.outcome }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Secret | ${{ steps.secret.outcome }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| IaC | ${{ steps.iac.outcome }} |" >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ ${#failed[@]} -gt 0 ]]; then
+            echo "::error::Security gate FAILED. Scanners with HIGH/CRITICAL findings: ${failed[*]}"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "**FAILED** — scanners with HIGH/CRITICAL findings: ${failed[*]}" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "Security gate PASSED — all four scanners returned no HIGH/CRITICAL findings."
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "**PASSED** — all four scanners returned no HIGH/CRITICAL findings." >> "$GITHUB_STEP_SUMMARY"
