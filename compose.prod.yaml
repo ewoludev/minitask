@@ -1,8 +1,13 @@
 services:
   app:
+    # WAŻNE: ZMIEŃ NA SWOJĄ NAZWĘ UŻYTKOWNIKA I NAZWĘ REPOZYTORIUM
+    image: ghcr.io/ewoludev/minitask:${APP_SHA}
+    # WAŻNE: ZMIEŃ NA SWOJĄ NAZWĘ UŻYTKOWNIKA I NAZWĘ REPOZYTORIUM
     environment:
       - NODE_ENV=production
     restart: unless-stopped
+    expose:
+      - "3000"
     deploy:
       resources:
         limits:
@@ -16,3 +21,17 @@ services:
         limits:
           cpus: '0.5'
           memory: 256M
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.3.0
+    command:
+      [
+        "tunnel",
+        "--no-autoupdate",
+        "run",
+        "--token",
+        "${CLOUDFLARED_TOKEN}"
+      ]
+    depends_on:
+      - app
+    restart: unless-stopped

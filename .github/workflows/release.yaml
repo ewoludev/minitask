@@ -1,0 +1,106 @@
+# .github/workflows/release.yaml
+#
+# Ręczny deploy na produkcję dla pipeline'u T4. Decyzja "który artefakt idzie na prod"
+# jest świadoma - workflow odpala się wyłącznie przez workflow_dispatch z UI/CLI GitHuba.
+#
+# Build obrazów leci osobno w build-and-push.yaml (automatycznie przy każdym merge do main),
+# tutaj wybierasz tylko TAG (= pełen SHA commita) do wdrożenia.
+#
+# Input image_tag:
+#   - Podany jawnie (40 znaków SHA): wdrożenie konkretnej wersji, typowo dla rollbacku
+#     do starszego commita albo deploymentu wersji wybranej spośród kilku ostatnich buildów.
+#   - Pusty (domyślne): pipeline bierze SHA brancha, z którego odpalono workflow_dispatch
+#     (typowo main, czyli ostatni commit na gałęzi głównej).
+#
+# Wymagane przed odpaleniem:
+#   - Obraz z wybranym SHA musi istnieć w GHCR (czyli build-and-push.yaml musiał wcześniej
+#     przejść dla tego commita). Brak obrazu = docker compose pull zawiedzie po stronie VPS-a,
+#     pipeline odpali rollback do poprzedniego SHA z .env.
+#   - Sekrety VPS_SSH_KEY, VPS_HOST (+ opcjonalnie VPS_USER) skonfigurowane w repo.
+#   - Variable SMOKE_URL skonfigurowane w environment (production/staging), nie w repo.
+
+name: Release - deploy on VPS
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Pełen SHA commita (40 znaków) do wdrożenia. Puste = SHA brancha z którego odpalasz workflow (typowo: ostatni commit na main)."
+        required: false
+        type: string
+        default: ""
+      environment:
+        description: "Środowisko docelowe."
+        required: false
+        type: choice
+        options:
+          - production
+          - staging
+        default: production
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  resolve-tag:
+    name: Wyznacz SHA do deploymentu
+    runs-on: ubuntu-24.04
+    outputs:
+      image_tag: ${{ steps.tag.outputs.image_tag }}
+    steps:
+      - id: tag
+        run: |
+          INPUT="${{ inputs.image_tag }}"
+          if [ -n "${INPUT}" ]; then
+            TAG="${INPUT}"
+            echo "Użyto image_tag z inputu: ${TAG}"
+          else
+            TAG="${{ github.sha }}"
+            echo "image_tag pusty - użyto github.sha brancha ${{ github.ref_name }}: ${TAG}"
+          fi
+          if [ ${#TAG} -ne 40 ]; then
+            echo "::error::Tag musi być pełnym SHA commita (40 znaków). Otrzymano: ${TAG} (${#TAG} znaków)"
+            exit 1
+          fi
+          echo "image_tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+  validate-image:
+    name: Sprawdź czy obraz istnieje w GHCR
+    needs: resolve-tag
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: read
+    steps:
+      - name: Inspekcja manifestu w GHCR
+        env:
+          IMAGE_TAG: ${{ needs.resolve-tag.outputs.image_tag }}
+        run: |
+          REPO_LOWER=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          IMAGE="${REGISTRY}/${REPO_LOWER}:${IMAGE_TAG}"
+          echo "Sprawdzam istnienie obrazu: ${IMAGE}"
+
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+          if docker manifest inspect "${IMAGE}" > /dev/null 2>&1; then
+            echo "Obraz ${IMAGE} istnieje w GHCR - pre-walidacja OK."
+          else
+            echo "::error::Obraz ${IMAGE} nie istnieje w GHCR."
+            echo "::error::Sprawdź czy workflow build-and-push.yaml przeszedł dla SHA ${IMAGE_TAG}."
+            PACKAGE_NAME=$(echo "${{ github.event.repository.name }}" | tr '[:upper:]' '[:lower:]')
+            echo "::error::Listę dostępnych tagów zobaczysz: gh api '/users/${{ github.repository_owner }}/packages/container/${PACKAGE_NAME}/versions' --jq '.[].metadata.container.tags[]'"
+            exit 1
+          fi
+
+  deploy:
+    needs: [resolve-tag, validate-image]
+    uses: ./.github/workflows/deploy-on-vps.yaml
+    with:
+      image_tag: ${{ needs.resolve-tag.outputs.image_tag }}
+      environment: ${{ inputs.environment }}
+      project_path: /var/minitask
+    secrets:
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
+      GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
