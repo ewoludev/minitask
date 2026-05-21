@@ -1,9 +1,7 @@
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
-import {
-  ConsoleSpanExporter,
-  SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-node';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import { PrometheusExporter } from '@opentelemetry/exporter-prometheus';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import {
   ATTR_SERVICE_NAME,
@@ -16,9 +14,15 @@ const resource = resourceFromAttributes({
   'deployment.environment.name': process.env.NODE_ENV || 'development',
 });
 
+const prometheusExporter = new PrometheusExporter({
+  port: 9464,
+  endpoint: '/metrics',
+});
+
 const sdk = new NodeSDK({
   resource,
-  spanProcessors: [new SimpleSpanProcessor(new ConsoleSpanExporter())],
+  traceExporter: new OTLPTraceExporter(),
+  metricReader: prometheusExporter,
   instrumentations: [
     getNodeAutoInstrumentations({
       '@opentelemetry/instrumentation-fs': { enabled: false },
