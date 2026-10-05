@@ -67,5 +67,22 @@ src/
 
 API endpoints are documented in `docs/api.md`.
 
+## AI Code Review
+
+Checkpoint `solution-review-pr-agent` zawiera referencyjną konfigurację
+PR-Agent uruchamianego przez GitHub Actions z modelem dostępnym przez
+OpenRouter. Aby użyć jej we własnym repozytorium:
+
+1. Skopiuj `.pr_agent.toml` do katalogu głównego.
+2. Skopiuj `.github/workflows/ai-review.yml` do tego samego katalogu.
+3. Dodaj sekret GitHub Actions o nazwie `OPENROUTER_API_KEY`.
+4. Umieść oba pliki na domyślnej gałęzi przed otwarciem testowego PR-a.
+5. Jeżeli projekt ma pliki ze standardami, dodaj ich ścieżki do
+   `repo_context_files` w `.pr_agent.toml`.
+
+Workflow publikuje aktualizowany raport zbiorczy oraz próbuje przypinać
+kluczowe uwagi do konkretnych linii diffu. Nie wykonuje kodu z analizowanego
+PR-a i nie podejmuje decyzji o merge.
+
 ## License
 MIT
